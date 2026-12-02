@@ -19,6 +19,55 @@ function load(relativePath, mocks = {}, globals = {}) {
   return module.exports;
 }
 
+const signInSession = load('lib/sign-in-session.ts');
+
+test('Clerk sign-in only returns to a local destination outside the sign-in flow', () => {
+  const { signInDestination } = signInSession;
+  const origin = 'https://go.cvsd.live';
+  assert.equal(signInDestination(origin + '/site/help?q=links#top', origin), '/site/help?q=links#top');
+  for (const target of ['//other.example/', '/\\other.example/', 'https://other.example/', '/sign-in/finish', origin + '//other.example/']) {
+    assert.equal(signInDestination(target, origin), '/');
+    assert.equal(signInDestination(target), '/');
+  }
+});
+
+test('remember me applies a bounded expiry only for the verified new Clerk session', async () => {
+  const now = Date.now();
+  const sessionId = 'sess_verified';
+  const userId = 'user_verified';
+  let identity = { userId, sessionId };
+  let session = { userId, status: 'active', createdAt: now - 1_000, expireAt: now + 7 * 24 * 3_600_000 };
+  const calls = [];
+  const { applySignInPreference } = load('app/sign-in/finish/actions.ts', {
+    '@/lib/sign-in-session': signInSession,
+    '@clerk/nextjs/server': {
+      auth: async () => identity,
+      clerkClient: async () => ({ sessions: { getSession: async id => {
+        assert.equal(id, sessionId);
+        return session;
+      } } }),
+    },
+  }, {
+    process: { env: { CLERK_SECRET_KEY: 'mock-secret' } },
+    fetch: async (url, options) => {
+      assert.equal(url, 'https://api.clerk.com/v1/sessions/' + sessionId);
+      assert.equal(options.method, 'PATCH');
+      calls.push(Date.parse(JSON.parse(options.body).expire_at));
+      return { ok: true };
+    },
+  });
+  assert.equal(await applySignInPreference(true), true);
+  assert.equal(await applySignInPreference(false), true);
+  assert.deepEqual(calls, [session.createdAt + 30 * 24 * 3_600_000, session.createdAt + 3_600_000]);
+  session = { ...session, expireAt: now + 300_000 };
+  assert.equal(await applySignInPreference(false), true);
+  session = { ...session, createdAt: now - 24 * 3_600_000 };
+  assert.equal(await applySignInPreference(true), false);
+  identity = {};
+  assert.equal(await applySignInPreference(true), false);
+  assert.equal(calls.length, 2);
+});
+
 test('directory and help routes provide loading and empty-state guidance', () => {
   const directoryLoading = fs.readFileSync(path.resolve(__dirname, '../app/(dashboard)/loading.tsx'), 'utf8');
   const helpLoading = fs.readFileSync(path.resolve(__dirname, '../app/(dashboard)/site/help/loading.tsx'), 'utf8');
