@@ -2,6 +2,7 @@ import { AnnouncementBanner } from "@/components/announcement-banner";
 import { getAnnouncements } from "@/lib/announcements";
 import Image from "next/image";
 import Link from "next/link";
+import { Suspense } from "react";
 import { auth } from "@clerk/nextjs/server";
 import { getAccessProfile } from "@/lib/access";
 import { SidebarAuth } from "@/components/sidebar-auth";
@@ -11,14 +12,17 @@ import { CommandPaletteShell } from "@/components/command-palette-shell";
 import { MobileNav } from "@/components/mobile-nav";
 import { AccessProvider } from "@/components/access-provider";
 
+async function DashboardAnnouncements({ userId, includeStaff }: { userId: string | null; includeStaff: boolean }) {
+  const announcements = await getAnnouncements(false, includeStaff).catch((error) => {
+    console.error("Unable to load announcement banner", error);
+    return null;
+  });
+  return <AnnouncementBanner key={`${userId ?? "anonymous"}:${includeStaff}`} initial={announcements} />;
+}
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { userId } = await auth();
   const access = await getAccessProfile(userId);
-  const announcements = await getAnnouncements(false, access.admin || access.reportStaff).catch((error) => {
-    console.error("Unable to load announcement banner", error);
-    return [];
-  });
   const isStaff = access.canManageLinks || access.canManageReports;
   const sidebarItems = [
     { href: "/", label: "Link Directory" },
@@ -64,7 +68,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
       {/* Mobile Header Nav Drawer Bar */}
       <MobileNav items={sidebarItems} />
-      <AnnouncementBanner key={`${userId ?? "anonymous"}:${access.admin || access.reportStaff}`} initial={announcements} />
+      <Suspense fallback={null}>
+        <DashboardAnnouncements userId={userId} includeStaff={access.admin || access.reportStaff} />
+      </Suspense>
 
       <div className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-4 px-4 py-4 sm:px-6 lg:grid-cols-[250px_1fr] lg:px-8">
         <aside className="hidden panel border-slate-200 bg-white/90 dark:border-slate-800 dark:bg-slate-950/80 lg:block lg:sticky lg:top-24 lg:h-[calc(100vh-7.5rem)] lg:overflow-auto">

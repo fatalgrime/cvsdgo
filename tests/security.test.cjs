@@ -74,13 +74,13 @@ test('create and edit reject unsafe URLs before writing to the database', async 
   }
 });
 
-test('public directory redacts protected destinations from cache and fallback', async () => {
+test('public directory redacts protected destinations on cache hits and misses', async () => {
   const locked = { id: 1, slug: 'locked', url: 'https://secret.example/', is_locked: true };
   const open = { id: 2, slug: 'open', url: 'https://public.example/', is_locked: false };
-  for (const cached of [[locked, open], []]) {
+  for (const cached of [[locked, open], null]) {
     const redirects = load('lib/redirects.ts', {
       '@/lib/db': { hasDatabaseUrl: () => true, getSql: () => async () => [locked, open] },
-      'next/cache': { unstable_cache: () => async () => cached },
+      'next/cache': { unstable_cache: fn => async () => cached ?? fn() },
       '@/lib/link-schema': { ensureLinkSchema: async () => {} },
     });
     const result = await redirects.getAllRedirects();
@@ -88,6 +88,25 @@ test('public directory redacts protected destinations from cache and fallback', 
     assert.equal(result[1].url, open.url);
     assert.ok(!JSON.stringify(result).includes('secret.example'));
     assert.equal(locked.url, 'https://secret.example/');
+  }
+});
+
+test('public directory reads once and only upgrades an older schema', async () => {
+  for (const missingTable of [false, true]) {
+    const calls = [];
+    const redirects = load('lib/redirects.ts', {
+      '@/lib/db': { hasDatabaseUrl: () => true, getSql: () => async () => {
+        calls.push('select');
+        if (missingTable && calls.length === 1) {
+          throw Object.assign(new Error('Table does not exist'), { code: '42P01' });
+        }
+        return [];
+      } },
+      'next/cache': { unstable_cache: fn => fn },
+      '@/lib/link-schema': { ensureLinkSchema: async () => { calls.push('upgrade'); } },
+    });
+    assert.deepEqual(await redirects.getAllRedirects(), []);
+    assert.deepEqual(calls, missingTable ? ['select', 'upgrade', 'select'] : ['select']);
   }
 });
 
@@ -110,7 +129,7 @@ test('admin requires trusted Discord identity or private role metadata', () => {
   assert.equal(profile({ ...user, externalAccounts: [{ provider: 'oauth_google', providerUserId: '1012507248305647718' }] }).admin, false);
 });
 
-test('inactive links are excluded on every cache read and fallback', async () => {
+test('inactive links are excluded on cache hits and misses', async () => {
   const now = Date.now();
   const rows = [
     { slug: 'active', url: 'https://active.example/' },
@@ -119,10 +138,10 @@ test('inactive links are excluded on every cache read and fallback', async () =>
     { slug: 'invalid', url: 'https://invalid.example/', release_at: 'invalid' },
     { slug: 'released', url: 'https://released.example/', release_at: new Date(now - 60000), expires_at: new Date(now + 60000) },
   ];
-  for (const cached of [rows, []]) {
+  for (const cached of [rows, null]) {
     const redirects = load('lib/redirects.ts', {
       '@/lib/db': { hasDatabaseUrl: () => true, getSql: () => async () => rows },
-      'next/cache': { unstable_cache: () => async () => cached },
+      'next/cache': { unstable_cache: fn => async () => cached ?? fn() },
       '@/lib/link-schema': { ensureLinkSchema: async () => {} },
     });
     assert.deepEqual((await redirects.getAllRedirects()).map(r => r.slug), ['active', 'released']);
@@ -443,11 +462,17 @@ test('announcement feed uses authenticated roles and never requests drafts', asy
   }
 });
 
-test('announcement queries filter audience and publication independently with safe defaults', async () => {
+test('announcement reads filter audience and publication and upgrade only an older schema', async () => {
   const queries = [];
+  let missingColumn = false;
   const { getAnnouncements } = load('lib/announcements.ts', {
     '@/lib/db': { hasDatabaseUrl: () => true, getSql: () => async (parts, ...values) => {
-      queries.push({ sql: parts.join('?'), values });
+      const sql = parts.join('?');
+      queries.push({ sql, values });
+      if (missingColumn && sql.includes('SELECT')) {
+        missingColumn = false;
+        throw Object.assign(new Error('Column does not exist'), { code: '42703' });
+      }
       return [];
     } },
   });
@@ -459,7 +484,11 @@ test('announcement queries filter audience and publication independently with sa
     assert.match(query.sql, /starts_at <= NOW\(\)/);
     assert.match(query.sql, /expires_at > NOW\(\)/);
   }
+  assert.equal(queries.length, 4);
+  missingColumn = true;
+  await getAnnouncements();
   assert.ok(queries.some(query => query.sql.includes('ADD COLUMN IF NOT EXISTS audience')));
+  assert.match(queries.at(-1).sql, /SELECT/);
 });
 
 test('staff audience survives creation and editing', async () => {

@@ -1481,7 +1481,7 @@ export function CommandPalette({ open: controlledOpen, onClose, initialActionTyp
                               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
                               </svg>
-                              AI Admin Actions
+                              Admin Actions
                             </p>
                             <div className="space-y-1">
                               {results.aiAdminActions.map((aiAction) => {
@@ -1512,7 +1512,7 @@ export function CommandPalette({ open: controlledOpen, onClose, initialActionTyp
                                         <p className="text-sm font-semibold flex items-center gap-2">
                                           {aiAction.title}
                                           {aiAction.isDestructive && (
-                                            <span className="text-[10px] px-1.5 py-0.2 rounded font-bold uppercase bg-rose-500/20 text-rose-600 dark:text-rose-400">
+                                            <span className={"shrink-0 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-bold uppercase shadow-sm " + (isSelected ? "border-rose-200 bg-rose-50 text-rose-950" : "border-rose-300 bg-rose-100 text-rose-900 dark:border-rose-700 dark:bg-rose-950 dark:text-rose-100")}>
                                               Destructive
                                             </span>
                                           )}
@@ -1531,7 +1531,7 @@ export function CommandPalette({ open: controlledOpen, onClose, initialActionTyp
                                         : "border-indigo-200/80 bg-indigo-100/70 text-indigo-800 dark:border-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300"
                                         }`}
                                     >
-                                      AI Workflow
+                                      Workflow
                                     </span>
                                   </div>
                                 );

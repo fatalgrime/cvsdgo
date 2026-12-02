@@ -3,36 +3,40 @@ import { unstable_cache } from "next/cache";
 import type { RedirectRow } from "@/lib/types";
 import { ensureLinkSchema } from "@/lib/link-schema";
 
-async function fetchRedirectsFromDb(): Promise<RedirectRow[]> {
-  if (!hasDatabaseUrl()) return [];
-  try {
-    await ensureLinkSchema();
-    const sql = getSql();
-    const rows = (await sql`
-      SELECT
-        r.id,
-        r.slug,
-        CASE WHEN r.is_locked THEN '' ELSE r.url END AS url,
-        r.description,
-        r.click_count::double precision AS click_count,
-        r.is_locked,
-        r.release_at,
-        r.expires_at,
-        r.qr_code_access_enabled,
-        r.folder_id,
-        f.name AS folder_name,
-        f.is_public AS folder_is_public,
-        f.sort_order AS folder_sort_order
-      FROM redirects r
-      LEFT JOIN link_folders f ON f.id = r.folder_id
-      WHERE r.folder_id IS NULL OR f.is_public IS DISTINCT FROM false
-      ORDER BY COALESCE(f.sort_order, 0), COALESCE(f.name, ''), r.slug ASC;
-    `) as RedirectRow[];
+async function selectPublicRedirects(): Promise<RedirectRow[]> {
+  const sql = getSql();
+  return (await sql`
+    SELECT
+      r.id,
+      r.slug,
+      CASE WHEN r.is_locked THEN '' ELSE r.url END AS url,
+      r.description,
+      r.click_count::double precision AS click_count,
+      r.is_locked,
+      r.release_at,
+      r.expires_at,
+      r.qr_code_access_enabled,
+      r.folder_id,
+      f.name AS folder_name,
+      f.is_public AS folder_is_public,
+      f.sort_order AS folder_sort_order
+    FROM redirects r
+    LEFT JOIN link_folders f ON f.id = r.folder_id
+    WHERE r.folder_id IS NULL OR f.is_public IS DISTINCT FROM false
+    ORDER BY COALESCE(f.sort_order, 0), COALESCE(f.name, ''), r.slug ASC;
+  `) as RedirectRow[];
+}
 
-    return rows;
+async function fetchRedirectsFromDb(): Promise<RedirectRow[]> {
+  try {
+    return await selectPublicRedirects();
   } catch (error) {
-    console.error("Error loading redirects from DB:", error);
-    return [];
+    const code = (error as { code?: string } | null)?.code;
+    if (code !== "42P01" && code !== "42703") throw error;
+
+    // Older databases may still need the schema upgrade on their first read.
+    await ensureLinkSchema();
+    return selectPublicRedirects();
   }
 }
 
@@ -48,16 +52,17 @@ export async function getAllRedirects(): Promise<RedirectRow[]> {
   if (!hasDatabaseUrl()) {
     return [];
   }
-  let cached: RedirectRow[] = [];
+  let cached: RedirectRow[];
   try {
     cached = await getAllRedirectsCached();
   } catch (err) {
     console.error("Cache read failed in getAllRedirects:", err);
-  }
-
-  // Fallback to direct DB query if cached output is empty
-  if (!cached || cached.length === 0) {
-    cached = await fetchRedirectsFromDb();
+    try {
+      cached = await fetchRedirectsFromDb();
+    } catch (error) {
+      console.error("Error loading redirects from DB:", error);
+      return [];
+    }
   }
 
   // Sanitize at the public boundary too, including results from the cache.

@@ -32,8 +32,8 @@ export function AnnouncementCard({ item, onDismiss, preview = false }: { item: A
   );
 }
 
-export function AnnouncementBanner({ initial }: { initial: Announcement[] }) {
-  const [items, setItems] = useState(initial);
+export function AnnouncementBanner({ initial }: { initial: Announcement[] | null }) {
+  const [items, setItems] = useState(initial ?? []);
   const [now, setNow] = useState(() => Date.now());
   const [dismissed, setDismissed] = useState<string[]>([]);
   useEffect(() => {
@@ -56,7 +56,8 @@ export function AnnouncementBanner({ initial }: { initial: Announcement[] }) {
       } catch { /* Preserve the last successful result during outages. */ }
     }
     readDismissals();
-    void refresh();
+    if (initial === null) void refresh();
+    else setItems(initial);
     const timer = window.setInterval(() => void refresh(), 60_000);
     window.addEventListener("cvsdgo:announcements-updated", refresh);
     window.addEventListener("storage", readDismissals);
@@ -69,7 +70,7 @@ export function AnnouncementBanner({ initial }: { initial: Announcement[] }) {
       window.removeEventListener("storage", readDismissals);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, []);
+  }, [initial]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     function tick() {

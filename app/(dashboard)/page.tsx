@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { LinkDashboard } from "@/components/link-dashboard";
 import { getAllRedirects } from "@/lib/redirects";
-
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
 
 export const metadata: Metadata = {
   title: "Official Link Directory",
@@ -11,9 +9,11 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
-export default async function HomePage() {
-  const links = await getAllRedirects();
+async function DirectoryLinks() {
+  return <LinkDashboard links={await getAllRedirects()} />;
+}
 
+export default function HomePage() {
   return (
     <section className="space-y-5">
       <div className="panel-strong overflow-hidden p-5 md:p-6">
@@ -26,7 +26,9 @@ export default async function HomePage() {
         </p>
       </div>
 
-      <LinkDashboard links={links} />
+      <Suspense fallback={<p className="panel p-5 text-sm" role="status">Loading district links…</p>}>
+        <DirectoryLinks />
+      </Suspense>
     </section>
   );
 }

@@ -27,9 +27,7 @@ export async function ensureAnnouncementSchema(): Promise<void> {
   }
   await schemaPromise;
 }
-export async function getAnnouncements(includeDrafts = false, includeStaff = false): Promise<Announcement[]> {
-  if (!hasDatabaseUrl()) return [];
-  await ensureAnnouncementSchema();
+async function selectAnnouncements(includeDrafts: boolean, includeStaff: boolean): Promise<Announcement[]> {
   const sql = getSql();
   return await sql`
     SELECT id::text, title, message, tone, audience, dismissible, published, revision, buttons, starts_at, expires_at
@@ -38,4 +36,17 @@ export async function getAnnouncements(includeDrafts = false, includeStaff = fal
       AND (${includeDrafts} OR ((starts_at IS NULL OR starts_at <= NOW()) AND (expires_at IS NULL OR expires_at > NOW())))
     ORDER BY created_at DESC, id DESC;
   ` as Announcement[];
+}
+
+export async function getAnnouncements(includeDrafts = false, includeStaff = false): Promise<Announcement[]> {
+  if (!hasDatabaseUrl()) return [];
+  try {
+    return await selectAnnouncements(includeDrafts, includeStaff);
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code !== "42P01" && code !== "42703") throw error;
+
+    await ensureAnnouncementSchema();
+    return selectAnnouncements(includeDrafts, includeStaff);
+  }
 }
