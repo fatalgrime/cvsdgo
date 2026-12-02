@@ -154,14 +154,36 @@ export function RedirectLanding() {
   }
 
   if (isLoading || destinationUrl) {
+    const destinationHost = destinationUrl ? new URL(destinationUrl).host : null;
+
     return (
       <RedirectShell slug={slug}>
-        <h1 className="font-serif text-3xl font-semibold tracking-tight">Opening your link</h1>
-        <p role="status" className="mt-3 flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300">
-          <span aria-hidden="true" className="h-4 w-4 shrink-0 rounded-full border-2 border-deepforest-200 border-t-deepforest-700 motion-safe:animate-spin dark:border-deepforest-700 dark:border-t-deepforest-200" />
-          {destinationUrl ? "Redirecting to your destination…" : "Checking the short link…"}
-        </p>
-        {destinationUrl && <a href={destinationUrl} className="mt-4 inline-flex min-h-11 items-center font-semibold text-deepforest-800 underline underline-offset-4 dark:text-deepforest-100">Continue to destination</a>}
+        <h1 className="font-serif text-[1.75rem] font-semibold leading-tight tracking-tight sm:text-3xl">
+          Opening your link
+        </h1>
+        {destinationHost && (
+          <dl className="mt-5 rounded-md border border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-900">
+            <dt className="text-xs font-medium text-slate-600 dark:text-slate-300">Destination</dt>
+            <dd className="mt-0.5 text-sm font-semibold [overflow-wrap:anywhere] sm:text-base">{destinationHost}</dd>
+          </dl>
+        )}
+        <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <p role="status" className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300">
+            <span aria-hidden="true" className="h-4 w-4 shrink-0 rounded-full border-2 border-deepforest-200 border-t-deepforest-700 motion-safe:animate-spin dark:border-deepforest-700 dark:border-t-deepforest-200" />
+            {destinationUrl ? "Redirecting automatically…" : "Checking the short link…"}
+          </p>
+          {destinationUrl && (
+            <a
+              href={destinationUrl}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-deepforest-700 px-4 text-sm font-semibold text-white transition-colors hover:bg-deepforest-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-deepforest-500 dark:bg-deepforest-200 dark:text-deepforest-900 dark:hover:bg-deepforest-100 dark:focus-visible:outline-deepforest-300"
+            >
+              Continue to destination
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M5 12h14m-6-6 6 6-6 6" />
+              </svg>
+            </a>
+          )}
+        </div>
       </RedirectShell>
     );
   }

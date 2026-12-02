@@ -261,6 +261,10 @@ img[alt*="QR Code"] {
 .dark :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
   outline-color: #93c5fd !important;
 }
+
+.policy-stage-heading[tabindex="-1"]:focus-visible {
+  outline: none !important;
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

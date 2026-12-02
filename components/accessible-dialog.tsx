@@ -16,6 +16,8 @@ type AccessibleDialogProps = {
   backdropClassName?: string;
   onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
   zIndexClassName?: string;
+  role?: "dialog" | "alertdialog";
+  animated?: boolean;
 };
 
 export function AccessibleDialog({
@@ -28,6 +30,8 @@ export function AccessibleDialog({
   backdropClassName = "bg-slate-950/60 backdrop-blur-sm",
   onKeyDown,
   zIndexClassName = "z-[200]",
+  role = "dialog",
+  animated = true,
 }: AccessibleDialogProps) {
   const [portalReady, setPortalReady] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -54,40 +58,36 @@ export function AccessibleDialog({
 
   if (!portalReady || typeof document === "undefined") return null;
 
-  return createPortal(
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          key="dialog-backdrop"
-          data-animated-dialog="true"
-          className={`modal-backdrop ${zIndexClassName} flex justify-center px-4 ${align === "top" ? "items-start pt-16 sm:pt-24" : "items-center"} ${backdropClassName}`}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && isTopDialog(panelRef.current)) onClose();
-          }}
-        >
-          <motion.div
-            ref={panelRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label={ariaLabel}
-            tabIndex={-1}
-            onKeyDown={event => { if (isTopDialog(panelRef.current)) onKeyDown?.(event); }}
-            className={`modal-panel ${panelClassName}`}
-            initial={reduceMotion ? false : { opacity: 0, y: align === "top" ? -10 : 10, scale: 0.985 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: align === "top" ? -6 : 8, scale: 0.99 }}
-            transition={{ duration: reduceMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
-          >
-            {children}
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>,
-    document.body
+  const dialog = open && (
+    <motion.div
+      key="dialog-backdrop"
+      data-animated-dialog="true"
+      className={`modal-backdrop ${zIndexClassName} flex justify-center px-4 ${align === "top" ? "items-start pt-16 sm:pt-24" : "items-center"} ${backdropClassName}`}
+      initial={animated ? { opacity: 0 } : false}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && isTopDialog(panelRef.current)) onClose();
+      }}
+    >
+      <motion.div
+        ref={panelRef}
+        role={role}
+        aria-modal="true"
+        aria-label={ariaLabel}
+        tabIndex={-1}
+        onKeyDown={event => { if (isTopDialog(panelRef.current)) onKeyDown?.(event); }}
+        className={`modal-panel ${panelClassName}`}
+        initial={!animated || reduceMotion ? false : { opacity: 0, y: align === "top" ? -10 : 10, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: align === "top" ? -6 : 8, scale: 0.99 }}
+        transition={{ duration: reduceMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+      >
+        {children}
+      </motion.div>
+    </motion.div>
   );
+  return createPortal(animated ? <AnimatePresence>{dialog}</AnimatePresence> : dialog, document.body);
 }
 

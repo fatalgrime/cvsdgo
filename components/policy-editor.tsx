@@ -1,11 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { AnimatePresence, MotionConfig, motion } from "framer-motion";
+import { AccessibleDialog } from "@/components/accessible-dialog";
 import { useToast } from "@/components/toast-provider";
 import { DraftRecoveryNotice } from "@/components/draft-recovery-notice";
-import { registerDialog } from "@/lib/dialog-stack";
 import { useEditorDraft, useUnsavedChanges } from "@/components/use-editor-draft";
 import { PolicyMarkdown } from "@/components/policy-markdown";
 import {
@@ -25,7 +23,7 @@ type PolicyEditorProps = {
   enabled: boolean;
 };
 
-type ActiveStage = "selection" | "loading" | "editor";
+type ActiveStage = "closed" | "selection" | "loading" | "editor";
 type WorkspaceView = "split" | "source" | "preview";
 type SplitRatio = "source-wide" | "balanced" | "preview-wide";
 
@@ -34,10 +32,8 @@ type SelectionState = {
   documentKey: PolicyDocumentKey | null;
 };
 
-type ConfirmState = {
-  open: boolean;
-  reason: "discard";
-};
+const secondaryButton = "directory-action justify-center text-sm";
+const primaryButton = "inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-deepforest-700 px-4 text-sm font-semibold text-white transition-colors enabled:hover:bg-deepforest-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-deepforest-500 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-deepforest-200 dark:text-deepforest-900 dark:enabled:hover:bg-deepforest-100";
 
 const MARKDOWN_SNIPPETS = {
   heading1: { label: "H1", snippet: "# Heading 1\n" },
@@ -76,11 +72,8 @@ function buildInsertResult(current: string, start: number, end: number, insert: 
 }
 
 export function PolicyEditor({ enabled }: PolicyEditorProps) {
-  const [portalReady, setPortalReady] = useState(false);
-  const [selection, setSelection] = useState<SelectionState>({ stage: "selection", documentKey: null });
-  const [confirmState, setConfirmState] = useState<ConfirmState>({ open: false, reason: "discard" });
-  const [isSelectionOpen, setIsSelectionOpen] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [selection, setSelection] = useState<SelectionState>({ stage: "closed", documentKey: null });
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [storageAvailable, setStorageAvailable] = useState(true);
   const [availableDocuments, setAvailableDocuments] = useState<Record<PolicyDocumentKey, StoredPolicyDocument> | null>(null);
   const [selectedDocument, setSelectedDocument] = useState<StoredPolicyDocument | null>(null);
@@ -89,21 +82,16 @@ export function PolicyEditor({ enabled }: PolicyEditorProps) {
   const [effectiveDate, setEffectiveDate] = useState("");
   const [originalEffectiveDate, setOriginalEffectiveDate] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-  const [loadMessage, setLoadMessage] = useState("Preparing editor...");
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("split");
   const [splitRatio, setSplitRatio] = useState<SplitRatio>("balanced");
-  const closeDialogRef = useRef<() => void>(() => {});
-  closeDialogRef.current = confirmState.open ? () => setConfirmState({ open: false, reason: "discard" }) : isSelectionOpen ? closeSelectionDialog : isLoading ? () => {} : () => isFullscreen ? setIsFullscreen(false) : requestCloseEditor();
-  const hasOpenedRef = useRef(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const loadingRequest = useRef<AbortController | null>(null);
+  const stageHeading = useRef<HTMLHeadingElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const { toast } = useToast();
 
-  useEffect(() => {
-    setPortalReady(true);
-  }, []);
+  useEffect(() => () => loadingRequest.current?.abort(), []);
 
   const isDirty = useMemo(() => normalizeMarkdown(markdown) !== normalizeMarkdown(originalMarkdown) || effectiveDate.trim() !== originalEffectiveDate.trim(), [markdown, originalMarkdown, effectiveDate, originalEffectiveDate]);
   const draft = useEditorDraft({
@@ -122,31 +110,23 @@ export function PolicyEditor({ enabled }: PolicyEditorProps) {
         : "grid-cols-1 lg:grid-cols-2";
 
   useEffect(() => {
-    if (!isSelectionOpen) {
-      return;
-    }
-
-    let active = true;
+    if (selection.stage !== "selection") return;
+    const controller = new AbortController();
 
     async function loadDocuments() {
-      setFetchError(null);
       try {
-        const response = await fetch("/api/admin/policies");
+        const response = await fetch("/api/admin/policies", { signal: controller.signal });
         if (!response.ok) {
           throw new Error(await response.text());
         }
 
         const data = (await response.json()) as PolicyDocumentsResponse;
-        if (!active) {
-          return;
-        }
+        if (controller.signal.aborted) return;
 
         setStorageAvailable(Boolean(data.storageAvailable));
         setAvailableDocuments(data.documents);
       } catch (error) {
-        if (!active) {
-          return;
-        }
+        if (controller.signal.aborted) return;
         const message = (error as Error).message || "Unable to load policy documents.";
         setFetchError(message);
       }
@@ -154,53 +134,35 @@ export function PolicyEditor({ enabled }: PolicyEditorProps) {
 
     void loadDocuments();
 
-    return () => {
-      active = false;
-    };
-  }, [isSelectionOpen]);
+    return () => controller.abort();
+  }, [selection.stage]);
 
   useEffect(() => {
-    if (!portalReady) return;
-    if (!isSelectionOpen && selection.stage !== "editor" && !isLoading) {
-      if (hasOpenedRef.current) triggerRef.current?.focus();
-      return;
-    }
-    hasOpenedRef.current = true;
-    let unregister: (() => void) | undefined;
-    const frame = requestAnimationFrame(() => {
-      const stage = confirmState.open ? "confirm" : isSelectionOpen ? "selection" : isLoading ? "loading" : "editor";
-      const panel = document.querySelector<HTMLElement>('[data-policy-dialog="' + stage + '"]');
-      if (panel) unregister = registerDialog(panel, () => closeDialogRef.current());
-    });
-    return () => { cancelAnimationFrame(frame); unregister?.(); };
-  }, [portalReady, isSelectionOpen, selection.stage, isLoading, confirmState.open]);
+    if (selection.stage !== "loading" && selection.stage !== "editor") return;
+    const frame = requestAnimationFrame(() => stageHeading.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [selection.stage]);
 
   async function openPolicyEditor(key: PolicyDocumentKey) {
+    loadingRequest.current?.abort();
+    const controller = new AbortController();
+    loadingRequest.current = controller;
     setSelection({ stage: "loading", documentKey: key });
-    setIsSelectionOpen(false);
-    setIsLoading(true);
-    setLoadMessage(`Loading ${POLICY_DOCUMENTS[key].label}...`);
     setFetchError(null);
 
-    const startedAt = Date.now();
-
     try {
-      const response = await fetch("/api/admin/policies");
+      const response = await fetch("/api/admin/policies", { signal: controller.signal });
       if (!response.ok) {
         throw new Error(await response.text());
       }
 
       const data = (await response.json()) as PolicyDocumentsResponse;
+      if (controller.signal.aborted) return;
       setAvailableDocuments(data.documents);
       const document = data.documents[key];
 
       if (!document) {
         throw new Error("Policy document not found.");
-      }
-
-      const elapsed = Date.now() - startedAt;
-      if (elapsed < 260) {
-        await new Promise((resolve) => setTimeout(resolve, 260 - elapsed));
       }
 
       setStorageAvailable(Boolean(data.storageAvailable));
@@ -210,26 +172,27 @@ export function PolicyEditor({ enabled }: PolicyEditorProps) {
       setEffectiveDate(document.effectiveDate);
       setOriginalEffectiveDate(document.effectiveDate);
       setSelection({ stage: "editor", documentKey: key });
-      setIsLoading(false);
     } catch (error) {
+      if (controller.signal.aborted) return;
       const message = (error as Error).message || "Unable to load policy document.";
       setFetchError(message);
       setSelection({ stage: "selection", documentKey: null });
-      setIsLoading(false);
-      setIsSelectionOpen(true);
       toast({ title: "Unable to open policy editor", description: message, variant: "error" });
+    } finally {
+      if (loadingRequest.current === controller) loadingRequest.current = null;
     }
   }
 
   function closeSelectionDialog() {
-    setIsSelectionOpen(false);
+    loadingRequest.current?.abort();
+    setSelection({ stage: "closed", documentKey: null });
     setFetchError(null);
   }
 
   function requestCloseEditor() {
     if (isSaving) return;
     if (isDirty) {
-      setConfirmState({ open: true, reason: "discard" });
+      setConfirmOpen(true);
       return;
     }
 
@@ -237,7 +200,7 @@ export function PolicyEditor({ enabled }: PolicyEditorProps) {
   }
 
   function resetEditorState() {
-    setSelection({ stage: "selection", documentKey: null });
+    setSelection({ stage: "closed", documentKey: null });
     setSelectedDocument(null);
     setMarkdown("");
     setOriginalMarkdown("");
@@ -245,8 +208,7 @@ export function PolicyEditor({ enabled }: PolicyEditorProps) {
     setOriginalEffectiveDate("");
     setIsSaving(false);
     setFetchError(null);
-    setLoadMessage("Preparing editor...");
-    setConfirmState({ open: false, reason: "discard" });
+    setConfirmOpen(false);
     setIsFullscreen(false);
     setWorkspaceView("split");
     setSplitRatio("balanced");
@@ -365,354 +327,275 @@ export function PolicyEditor({ enabled }: PolicyEditorProps) {
     <>
       <button
         type="button"
-        ref={triggerRef}
-        onClick={() => setIsSelectionOpen(true)}
-        className="inline-flex items-center gap-2 rounded-xl border border-oxford-700 bg-oxford-700 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-oxford-600 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-oxford-500"
+        onClick={() => setSelection({ stage: "selection", documentKey: null })}
+        className={primaryButton}
       >
         <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M6 3h9l3 3v15H6z"/><path d="M14 3v4h4M9 11h6M9 15h6"/></svg>
         Open policy editor
       </button>
 
-      {portalReady &&
-        createPortal(
-          <MotionConfig reducedMotion="user"><AnimatePresence>
-            {isSelectionOpen && (
-              <motion.div
-                className="modal-backdrop z-[120] flex items-center justify-center bg-slate-950/55 px-4 backdrop-blur-sm"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
+      <AccessibleDialog
+        open={selection.stage !== "closed"}
+        onClose={selection.stage === "editor" ? requestCloseEditor : closeSelectionDialog}
+        ariaLabel={selection.stage === "editor" ? `Edit ${selectedDocument?.label ?? "policy"}` : selection.stage === "loading" ? "Loading policy editor" : "Choose a policy document to edit"}
+        animated={false}
+        onKeyDown={event => {
+          if (event.key === "Escape" && isFullscreen) {
+            event.preventDefault();
+            setIsFullscreen(false);
+          }
+        }}
+        backdropClassName="bg-slate-950/65"
+        zIndexClassName={isFullscreen ? "z-[140] !px-0" : "z-[140]"}
+        panelClassName={selection.stage === "editor"
+          ? isFullscreen
+            ? "flex h-dvh w-full flex-col overflow-hidden bg-white"
+            : "panel flex h-[calc(100dvh-2rem)] w-full max-w-7xl flex-col overflow-hidden"
+          : "panel max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto"}
+      >
+        {selection.stage === "selection" && (
+          <>
+            <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-5 dark:border-slate-800 sm:px-6">
+              <div>
+                <h3 className="font-serif text-2xl font-semibold tracking-tight sm:text-3xl">Choose a document</h3>
+                <p className="mt-2 text-sm leading-6 text-slate-600 dark:text-slate-300">Open a policy to edit its source and preview the published layout.</p>
+              </div>
+              <button
+                type="button"
+                onClick={closeSelectionDialog}
+                className={`${secondaryButton} w-11`}
+                aria-label="Close policy selection"
               >
-                <motion.div
-                  className="w-full max-w-3xl overflow-hidden rounded-3xl border border-white/20 bg-slate-50 shadow-2xl dark:border-slate-700/80 dark:bg-slate-950"
-                  initial={{ opacity: 0, scale: 0.96, y: 10 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.96, y: 10 }}
-                  transition={{ duration: 0.2 }}
-                  data-policy-dialog="selection"
-                  tabIndex={-1}
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Choose a policy document to edit"
-                >
-                  <div className="relative flex items-start justify-between gap-4 overflow-hidden bg-oxford-700 px-6 py-6 text-white sm:px-8">
-                    <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full border-[24px] border-white/5" />
-                    <div className="relative">
-                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-300">Policy editor</p>
-                      <h3 className="mt-1 font-serif text-2xl font-semibold sm:text-3xl">Choose a document</h3>
-                      <p className="mt-2 max-w-xl text-sm leading-6 text-slate-300">Select the policy you want to revise. Each document opens with its source and live public preview side by side.</p>
-                    </div>
+                ×
+              </button>
+            </div>
+
+            <ul className="m-5 divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800 sm:m-6">
+              {(Object.keys(POLICY_DOCUMENTS) as PolicyDocumentKey[]).map((key) => {
+                const definition = POLICY_DOCUMENTS[key];
+                const document = availableDocuments?.[key];
+                return (
+                  <li key={key}>
                     <button
                       type="button"
-                      onClick={closeSelectionDialog}
-                      className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-lg font-semibold text-white transition hover:bg-white/20"
-                      aria-label="Close policy selection"
+                      onClick={() => void openPolicyEditor(key)}
+                      className="flex w-full items-center justify-between gap-3 rounded-md px-4 py-4 text-left transition-colors hover:bg-deepforest-50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-deepforest-500 dark:hover:bg-slate-800"
                     >
-                      ×
+                      <span className="min-w-0 space-y-1">
+                        <span className="block font-semibold text-deepforest-800 dark:text-deepforest-100">{definition.title}</span>
+                        <span className="block text-xs leading-5 text-slate-600 dark:text-slate-300">
+                          {document?.updatedAt
+                            ? `Last updated ${new Date(document.updatedAt).toLocaleDateString()}`
+                            : document ? "No saved revision yet" : definition.route}
+                        </span>
+                      </span>
+                      <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-deepforest-700 dark:text-deepforest-200" fill="none" stroke="currentColor" strokeWidth="2"><path d="m9 18 6-6-6-6"/></svg>
                     </button>
-                  </div>
+                  </li>
+                );
+              })}
+            </ul>
 
-                  <div className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
-                    {(Object.keys(POLICY_DOCUMENTS) as PolicyDocumentKey[]).map((key) => {
-                      const definition = POLICY_DOCUMENTS[key];
-                      const document = availableDocuments?.[key];
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => void openPolicyEditor(key)}
-                          className="group flex min-h-52 w-full flex-col items-start rounded-2xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-oxford-300 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-oxford-500 focus-visible:ring-offset-2 dark:border-slate-800 dark:bg-slate-900/70 dark:hover:border-slate-600"
-                        >
-                          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-oxford-200 bg-oxford-50 text-oxford-700 transition group-hover:border-oxford-300 group-hover:bg-oxford-100 dark:border-oxford-800 dark:bg-oxford-950/50 dark:text-oxford-200">
-                            {key === "privacy" ? (
-                              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 3 5 6v5c0 4.6 2.9 8.4 7 10 4.1-1.6 7-5.4 7-10V6l-7-3Z"/><path d="M9.5 12 11 13.5l3.5-4"/></svg>
-                            ) : (
-                              <svg aria-hidden="true" viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M6 3h9l3 3v15H6z"/><path d="M14 3v4h4M9 11h6M9 15h6"/></svg>
-                            )}
-                          </span>
-                          <span className="mt-4 min-w-0 flex-1">
-                            <span className="block text-lg font-semibold text-oxford-700 dark:text-slate-100">{definition.title}</span>
-                            <span className="mt-2 block font-mono text-xs font-semibold text-deepforest-700 dark:text-slate-300">{definition.route}</span>
-                            <span className="mt-2 block text-xs leading-5 text-slate-400">
-                              {document?.updatedAt ? `Last updated ${new Date(document.updatedAt).toLocaleString()}` : "No saved revision yet"}
-                            </span>
-                          </span>
-                          <span className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-oxford-600 dark:text-oxford-300">
-                            Edit document
-                            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 transition-transform group-hover:translate-x-0.5" fill="none" stroke="currentColor" strokeWidth="2"><path d="m9 18 6-6-6-6"/></svg>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {fetchError ? (
-                    <div className="mx-5 mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-100 sm:mx-6 sm:mb-6">
-                      {fetchError}
-                    </div>
-                  ) : null}
-                </motion.div>
-              </motion.div>
-            )}
-
-            {isLoading && selection.stage === "loading" && (
-              <motion.div
-                className="modal-backdrop z-[130] flex items-center justify-center bg-slate-950/55 px-4 backdrop-blur-sm"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-              >
-                <motion.div
-                  className="flex w-full max-w-md items-center gap-4 rounded-3xl border border-slate-200 bg-white px-6 py-5 shadow-2xl dark:border-slate-800 dark:bg-slate-950"
-                  initial={{ opacity: 0, scale: 0.96, y: 10 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.96, y: 10 }}
-                  transition={{ duration: 0.2 }}
-                  data-policy-dialog="loading"
-                  tabIndex={-1}
-                  role="status"
-                  aria-live="polite"
-                >
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full border border-oxford-200 bg-oxford-50 text-oxford-700 dark:border-oxford-900/60 dark:bg-oxford-950/40 dark:text-oxford-200">
-                    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 animate-spin" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M21 12a9 9 0 1 1-3.2-6.9" />
-                    </svg>
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-deepforest-700">Loading editor</p>
-                    <p className="mt-1 font-semibold text-oxford-700 dark:text-slate-100">{loadMessage}</p>
-                  </div>
-                </motion.div>
-              </motion.div>
-            )}
-
-            {selection.stage === "editor" && selectedDocument && (
-              <motion.div
-                className={`modal-backdrop z-[140] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm ${isFullscreen ? "p-0" : "px-4 py-6"}`}
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-              >
-                <motion.div
-                  layout
-                  className={`flex w-full flex-col overflow-hidden border border-slate-200 bg-white shadow-2xl dark:border-slate-800 dark:bg-slate-950 ${isFullscreen ? "h-dvh max-w-none rounded-none border-0" : "h-[calc(100vh-3rem)] max-w-7xl rounded-[28px]"}`}
-                  initial={{ opacity: 0, scale: 0.97, y: 18 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.97, y: 18 }}
-                  transition={{ duration: 0.24, layout: { duration: 0.24, ease: [0.22, 1, 0.36, 1] } }}
-                  data-policy-dialog="editor"
-                  tabIndex={-1}
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label={`Edit ${selectedDocument.label}`}
-                >
-                  <div className="relative flex flex-wrap items-start justify-between gap-4 overflow-hidden border-b border-oxford-600 bg-oxford-700 px-6 py-5 text-white">
-                    <div className="pointer-events-none absolute -right-12 -top-20 h-44 w-44 rounded-full border-[26px] border-white/5" />
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-300">Policy editor</p>
-                        {isDirty ? (
-                          <span className="rounded-full border border-amber-300/40 bg-amber-300/15 px-2.5 py-1 text-[0.7rem] font-semibold uppercase tracking-[0.16em] text-amber-100">
-                            Unsaved changes
-                          </span>
-                        ) : (
-                          <span className="rounded-full border border-emerald-300/40 bg-emerald-300/15 px-2.5 py-1 text-[0.7rem] font-semibold uppercase tracking-[0.16em] text-emerald-100">
-                            Synced
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="mt-2 font-serif text-3xl font-semibold text-white">{selectedDocument.title}</h3>
-                      <p className="mt-2 max-w-3xl text-sm text-slate-300">
-                        Edit the source and review the public result side by side. Changes publish when you save.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => setIsFullscreen((current) => !current)}
-                        className="relative inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
-                        aria-label={isFullscreen ? "Exit full screen" : "Open full screen"}
-                        aria-pressed={isFullscreen}
-                        title={isFullscreen ? "Exit full screen" : "Open full screen"}
-                      >
-                        <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                          {isFullscreen ? <><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></> : <><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></>}
-                        </svg>
-                        <span className="hidden sm:inline">{isFullscreen ? "Exit full screen" : "Full screen"}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={requestCloseEditor}
-                          className="relative rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-white/20"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void saveDocument()}
-                        disabled={!canSave}
-                        className="relative inline-flex items-center gap-2 rounded-xl border border-white bg-slate-100 px-4 py-2.5 text-sm font-semibold text-oxford-900 shadow-sm transition enabled:hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-oxford-700 disabled:cursor-not-allowed disabled:border-white/30 disabled:bg-white/20 disabled:text-slate-400"
-                      >
-                        {isSaving ? (
-                          <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 animate-spin" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <path d="M21 12a9 9 0 1 1-3.3-6.9" />
-                          </svg>
-                        ) : null}
-                        Save
-                      </button>
-                    </div>
-                  </div>
-
-                  {draft.recovered && <div className="px-5 pt-3"><DraftRecoveryNotice onRestore={() => { if (isDirty && !window.confirm("Replace your current edits with the recovered draft?")) return; const recovered = draft.recovered; if (recovered) { setMarkdown(recovered.markdown); setEffectiveDate(recovered.effectiveDate); draft.clear(); } }} onDiscard={draft.clear} /></div>}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/80 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/60 sm:px-6">
-                    <div role="group" className="flex flex-wrap items-center gap-2" aria-label="Markdown formatting tools">
-                      <span className="mr-1 hidden text-xs font-semibold uppercase tracking-[0.14em] text-slate-400 xl:inline">Insert</span>
-                      {Object.entries(MARKDOWN_SNIPPETS).map(([key, value]) => (
-                      <button
-                        key={key}
-                        disabled={isSaving}
-                        type="button"
-                        onClick={() => {
-                          switch (key) {
-                            case "bold":
-                              wrapSelection("**");
-                              break;
-                            case "italic":
-                              wrapSelection("*");
-                              break;
-                            case "link":
-                              wrapSelection("[", "](https://example.com)", "Link text");
-                              break;
-                            case "quote":
-                              insertSnippet(`${value.snippet}`);
-                              break;
-                            default:
-                              insertSnippet(`${value.snippet}\n`);
-                              break;
-                          }
-                        }}
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-oxford-300 hover:text-oxford-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:border-oxford-500 dark:hover:text-slate-100"
-                        title={value.label}
-                      >
-                        {value.label}
-                      </button>
-                      ))}
-                    </div>
-                    <div role="group" className="flex flex-wrap items-center gap-2" aria-label="Workspace controls">
-                      <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm dark:border-slate-700 dark:bg-slate-950">
-                        {([['source', 'Write'], ['split', 'Split'], ['preview', 'Preview']] as const).map(([value, label]) => (
-                          <button key={value} type="button" onClick={() => setWorkspaceView(value)} aria-pressed={workspaceView === value} className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${workspaceView === value ? "bg-oxford-700 text-white" : "text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}>{label}</button>
-                        ))}
-                      </div>
-                      {workspaceView === "split" && (
-                        <select value={splitRatio} onChange={(event) => setSplitRatio(event.target.value as SplitRatio)} aria-label="Adjust editor pane sizes" className="rounded-xl border border-slate-200 bg-white py-2 pl-3 text-xs font-semibold text-slate-600 shadow-sm outline-none focus:border-oxford-400 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300">
-                          <option value="source-wide">More writing space</option>
-                          <option value="balanced">Equal panes</option>
-                          <option value="preview-wide">Larger preview</option>
-                        </select>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="border-b border-slate-200 px-5 py-3 dark:border-slate-800">
-                    <label htmlFor="policy-effective-date" className="block text-sm font-semibold text-slate-700 dark:text-slate-200">Effective date</label>
-                    <input disabled={isSaving} id="policy-effective-date" type="text" value={effectiveDate} onChange={(event) => setEffectiveDate(event.target.value)} maxLength={200} required aria-describedby="policy-effective-date-help" className="mt-1 w-full max-w-md rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
-                    <p id="policy-effective-date-help" className="mt-1 text-xs text-slate-600 dark:text-slate-300">Shown below Last updated on the public policy. For example: March 10, 2026.</p>
-                  </div>
-                  <div className={`grid min-h-0 flex-1 ${workspaceGridClass}`}>
-                    {workspaceView !== "preview" && <div className={`flex min-h-0 flex-col bg-slate-50/70 dark:bg-slate-950 ${workspaceView === "split" ? "border-b border-slate-200 dark:border-slate-800 lg:border-b-0 lg:border-r" : ""}`}>
-                      <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3 dark:border-slate-800">
-                        <label htmlFor="policy-markdown-source" className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Markdown source</label>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">{markdown.trim().split(/\n+/).length} lines</p>
-                      </div>
-                      <textarea
-                        disabled={isSaving}
-                        id="policy-markdown-source"
-                        ref={textareaRef}
-                        value={markdown}
-                        onChange={(event) => setMarkdown(event.target.value)}
-                        spellCheck
-                        className="min-h-[22rem] flex-1 resize-none bg-transparent px-5 py-5 font-mono text-sm leading-7 text-slate-800 outline-none placeholder:text-slate-400 dark:text-slate-100"
-                        placeholder="Write the policy in Markdown..."
-                      />
-                    </div>}
-
-                    {workspaceView !== "source" && <div className="flex min-h-0 flex-col">
-                      <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3 dark:border-slate-800">
-                        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400">Live preview</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">Rendered as Markdown</p>
-                      </div>
-                      <div className="min-h-[22rem] flex-1 overflow-y-auto bg-white px-5 py-6 dark:bg-slate-950 sm:px-8">
-                        <article className="mx-auto max-w-3xl space-y-5">
-                          <p className="text-sm text-slate-600 dark:text-slate-300">Last updated: {selectedDocument.updatedAt ? new Date(selectedDocument.updatedAt).toLocaleDateString() : "Default copy"}</p>
-                          <p className="text-sm font-bold"><strong>Effective date: {effectiveDate}</strong></p>
-                          <PolicyMarkdown markdown={markdown} className="space-y-4" />
-                        </article>
-                      </div>
-                    </div>}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-6 py-4 text-sm text-slate-600 dark:border-slate-800 dark:text-slate-400">
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span>{storageAvailable ? "Database storage available" : "Database storage unavailable"}</span>
-                      {selectedDocument.updatedAt ? <span>Last saved: {new Date(selectedDocument.updatedAt).toLocaleString()}</span> : <span>Using default content</span>}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <span role="status">{draft.storageFailed ? "Draft recovery unavailable in this browser" : isDirty ? "Unsaved edits · Draft kept in this tab" : "No unsaved changes"}</span>
-                      {!getMeaningfulMarkdown(markdown) ? <span className="text-rose-600 dark:text-rose-400">Document cannot be empty</span> : null}
-                    </div>
-                  </div>
-                </motion.div>
-              </motion.div>
-            )}
-
-            {confirmState.open && (
-              <motion.div
-                className="modal-backdrop z-[150] flex items-center justify-center bg-slate-950/55 px-4 backdrop-blur-sm"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-              >
-                <motion.div
-                  className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-950"
-                  initial={{ opacity: 0, scale: 0.96, y: 10 }}
-                  animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.96, y: 10 }}
-                  transition={{ duration: 0.2 }}
-                  data-policy-dialog="confirm"
-                  tabIndex={-1}
-                  role="alertdialog"
-                  aria-modal="true"
-                  aria-label="Discard unsaved policy changes"
-                >
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-deepforest-700">Discard changes?</p>
-                  <h3 className="mt-2 font-serif text-2xl text-oxford-700 dark:text-slate-100">You have unsaved edits</h3>
-                  <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
-                    Closing now will discard your content and effective date changes for this policy document.
-                  </p>
-                  <div className="mt-6 flex flex-wrap justify-end gap-3">
-                    <button
-                      type="button"
-                      data-dialog-autofocus
-                      onClick={() => setConfirmState({ open: false, reason: "discard" })}
-                      className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                    >
-                      Keep editing
-                    </button>
-                    <button
-                      type="button"
-                      onClick={confirmDiscard}
-                      className="rounded-md border border-rose-600 bg-rose-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-rose-500"
-                    >
-                      Discard changes
-                    </button>
-                  </div>
-                </motion.div>
-              </motion.div>
-            )}
-          </AnimatePresence></MotionConfig>,
-          document.body
+            {fetchError ? (
+              <div role="alert" className="mx-5 mb-5 rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-100 sm:mx-6 sm:mb-6">
+                {fetchError}
+              </div>
+            ) : null}
+          </>
         )}
+
+        {selection.stage === "loading" && selection.documentKey && (
+          <div className="space-y-5 px-5 py-6 sm:px-6">
+            <h3 ref={stageHeading} tabIndex={-1} className="policy-stage-heading font-serif text-2xl font-semibold tracking-tight">Opening {POLICY_DOCUMENTS[selection.documentKey].label}</h3>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p role="status" className="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-300">
+                <span aria-hidden="true" className="h-4 w-4 shrink-0 rounded-full border-2 border-deepforest-200 border-t-deepforest-700 motion-safe:animate-spin dark:border-deepforest-700 dark:border-t-deepforest-200" />
+                Loading the policy editor…
+              </p>
+              <button type="button" onClick={closeSelectionDialog} className={secondaryButton}>Cancel</button>
+            </div>
+          </div>
+        )}
+
+        {selection.stage === "editor" && selectedDocument && (
+          <>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-4 dark:border-slate-800 sm:px-6">
+              <div>
+                <h3 ref={stageHeading} tabIndex={-1} className="policy-stage-heading font-serif text-2xl font-semibold tracking-tight sm:text-3xl">{selectedDocument.title}</h3>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">Saving publishes changes to the public policy.</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsFullscreen((current) => !current)}
+                  className={secondaryButton}
+                  aria-label={isFullscreen ? "Exit full screen" : "Open full screen"}
+                  aria-pressed={isFullscreen}
+                  title={isFullscreen ? "Exit full screen" : "Open full screen"}
+                >
+                  <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    {isFullscreen ? <><path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6"/></> : <><path d="M8 3H3v5M16 3h5v5M8 21H3v-5M16 21h5v-5"/></>}
+                  </svg>
+                  <span className="hidden sm:inline">{isFullscreen ? "Exit full screen" : "Full screen"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={requestCloseEditor}
+                  disabled={isSaving}
+                  className={`${secondaryButton} disabled:opacity-50`}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void saveDocument()}
+                  disabled={!canSave}
+                  className={primaryButton}
+                >
+                  {isSaving ? (
+                    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4 motion-safe:animate-spin" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M21 12a9 9 0 1 1-3.3-6.9" />
+                    </svg>
+                  ) : null}
+                  {isSaving ? "Saving…" : "Save"}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+              {draft.recovered && <div className="shrink-0 px-5 pt-3"><DraftRecoveryNotice onRestore={() => { if (isDirty && !window.confirm("Replace your current edits with the recovered draft?")) return; const recovered = draft.recovered; if (recovered) { setMarkdown(recovered.markdown); setEffectiveDate(recovered.effectiveDate); draft.clear(); } }} onDiscard={draft.clear} /></div>}
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-800 dark:bg-slate-900 sm:px-6">
+                <div role="group" className="flex flex-wrap items-center gap-2" aria-label="Markdown formatting tools">
+                  {Object.entries(MARKDOWN_SNIPPETS).map(([key, value]) => (
+                    <button
+                      key={key}
+                      disabled={isSaving}
+                      type="button"
+                      onClick={() => {
+                        switch (key) {
+                          case "bold":
+                            wrapSelection("**");
+                            break;
+                          case "italic":
+                            wrapSelection("*");
+                            break;
+                          case "link":
+                            wrapSelection("[", "](https://example.com)", "Link text");
+                            break;
+                          case "quote":
+                            insertSnippet(`${value.snippet}`);
+                            break;
+                          default:
+                            insertSnippet(`${value.snippet}\n`);
+                            break;
+                        }
+                      }}
+                      className="min-h-9 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 transition-colors hover:border-deepforest-500 hover:text-deepforest-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-deepforest-500 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:border-deepforest-300 dark:hover:text-deepforest-100"
+                      title={value.label}
+                    >
+                      {value.label}
+                    </button>
+                  ))}
+                </div>
+                <div role="group" className="flex flex-wrap items-center gap-2" aria-label="Workspace controls">
+                  <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 dark:border-slate-700">
+                    {([['source', 'Write'], ['split', 'Split'], ['preview', 'Preview']] as const).map(([value, label]) => (
+                      <button key={value} type="button" onClick={() => setWorkspaceView(value)} aria-pressed={workspaceView === value} className={`min-h-9 rounded px-3 text-xs font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-deepforest-500 ${workspaceView === value ? "bg-deepforest-50 text-deepforest-800 dark:bg-deepforest-200 dark:text-deepforest-900" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}>{label}</button>
+                    ))}
+                  </div>
+                  {workspaceView === "split" && (
+                    <select value={splitRatio} onChange={(event) => setSplitRatio(event.target.value as SplitRatio)} aria-label="Adjust editor pane sizes" className="hidden min-h-10 rounded-md border border-slate-200 bg-white pl-3 text-xs font-semibold text-slate-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-deepforest-500 dark:border-slate-700 dark:text-slate-300 lg:block">
+                      <option value="source-wide">More writing space</option>
+                      <option value="balanced">Equal panes</option>
+                      <option value="preview-wide">Larger preview</option>
+                    </select>
+                  )}
+                </div>
+              </div>
+
+              <div className="shrink-0 border-b border-slate-200 px-4 py-3 dark:border-slate-800 sm:px-6">
+                <label htmlFor="policy-effective-date" className="block text-sm font-semibold text-slate-700 dark:text-slate-200">Effective date</label>
+                <input disabled={isSaving} id="policy-effective-date" type="text" value={effectiveDate} onChange={(event) => setEffectiveDate(event.target.value)} maxLength={200} required aria-describedby="policy-effective-date-help" className="mt-1 min-h-10 w-full max-w-md rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
+                <p id="policy-effective-date-help" className="mt-1 text-xs text-slate-600 dark:text-slate-300">Shown below Last updated on the public policy. For example: March 10, 2026.</p>
+              </div>
+              <div className={`grid min-h-64 flex-1 auto-rows-max lg:auto-rows-fr ${workspaceGridClass}`}>
+                {workspaceView !== "preview" && <div className={`flex min-h-0 min-w-0 flex-col bg-slate-50 dark:bg-slate-900 ${workspaceView === "split" ? "border-b border-slate-200 dark:border-slate-800 lg:border-b-0 lg:border-r" : ""}`}>
+                  <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3 dark:border-slate-800">
+                    <label htmlFor="policy-markdown-source" className="text-sm font-semibold">Markdown source</label>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{markdown.trim().split(/\n+/).length} lines</p>
+                  </div>
+                  <textarea
+                    disabled={isSaving}
+                    id="policy-markdown-source"
+                    ref={textareaRef}
+                    value={markdown}
+                    onChange={(event) => setMarkdown(event.target.value)}
+                    spellCheck
+                    className="min-h-64 flex-1 resize-none bg-transparent p-5 font-mono text-sm leading-6 text-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-deepforest-500 placeholder:text-slate-400 dark:text-slate-100 lg:min-h-0"
+                    placeholder="Write the policy in Markdown..."
+                  />
+                </div>}
+
+                {workspaceView !== "source" && <div className="flex min-h-0 min-w-0 flex-col">
+                  <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3 dark:border-slate-800">
+                    <p className="text-sm font-semibold">Live preview</p>
+                  </div>
+                  <div className="max-h-[30rem] min-h-64 flex-1 overflow-auto px-5 py-6 sm:px-8 lg:max-h-none lg:min-h-0">
+                    <article className="mx-auto max-w-3xl space-y-5 [overflow-wrap:anywhere]">
+                      <p className="text-sm text-slate-600 dark:text-slate-300">Last updated: {selectedDocument.updatedAt ? new Date(selectedDocument.updatedAt).toLocaleDateString() : "Default copy"}</p>
+                      <p className="text-sm font-bold"><strong>Effective date: {effectiveDate}</strong></p>
+                      <PolicyMarkdown markdown={markdown} className="space-y-4" />
+                    </article>
+                  </div>
+                </div>}
+              </div>
+
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-300 sm:px-6">
+              <div className="flex flex-wrap items-center gap-3">
+                {!storageAvailable && <span className="text-amber-800 dark:text-amber-300">Publishing unavailable</span>}
+                {selectedDocument.updatedAt ? <span>Last saved: {new Date(selectedDocument.updatedAt).toLocaleString()}</span> : <span>Using default content</span>}
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <span role="status">{draft.storageFailed ? "Draft recovery unavailable in this browser" : isDirty ? "Unsaved edits · Draft kept in this tab" : "No unsaved changes"}</span>
+                {!getMeaningfulMarkdown(markdown) ? <span className="text-rose-600 dark:text-rose-400">Document cannot be empty</span> : null}
+              </div>
+            </div>
+          </>
+        )}
+      </AccessibleDialog>
+      <AccessibleDialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        ariaLabel="Discard unsaved policy changes"
+        role="alertdialog"
+        animated={false}
+        zIndexClassName="z-[150]"
+        backdropClassName="bg-slate-950/65"
+        panelClassName="panel w-full max-w-md p-5 sm:p-6"
+      >
+        <h3 className="font-serif text-2xl font-semibold tracking-tight">Discard unsaved changes?</h3>
+        <p className="mt-3 text-sm leading-6 text-slate-600 dark:text-slate-400">
+          Closing now will discard your content and effective date changes for this policy document.
+        </p>
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <button
+            type="button"
+            data-dialog-autofocus
+            onClick={() => setConfirmOpen(false)}
+            className={secondaryButton}
+          >
+            Keep editing
+          </button>
+          <button
+            type="button"
+            onClick={confirmDiscard}
+            className="min-h-11 rounded-md bg-rose-700 px-4 text-sm font-semibold text-white transition-colors hover:bg-rose-600 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500"
+          >
+            Discard changes
+          </button>
+        </div>
+      </AccessibleDialog>
     </>
   );
 }
