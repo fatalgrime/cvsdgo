@@ -1,7 +1,6 @@
 import { AnnouncementBanner } from "@/components/announcement-banner";
 import { getAnnouncements } from "@/lib/announcements";
-import Image from "next/image";
-import Link from "next/link";
+import { SiteBrand } from "@/components/site-brand";
 import { Suspense } from "react";
 import { auth } from "@clerk/nextjs/server";
 import { getAccessProfile } from "@/lib/access";
@@ -41,19 +40,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <header className="sticky top-0 z-40 border-b border-t-[3px] border-slate-200 border-t-deepforest-700 bg-white dark:border-slate-800 dark:border-t-deepforest-400">
         <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6 sm:py-3 lg:px-8">
           <div className="flex shrink-0 items-center">
-            <Link href="/" className="logo-shell inline-flex items-center rounded-md bg-white px-2 py-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-oxford-500">
-              <Image
-                src="/cvsd-logo.png"
-                alt="Cedar Valley School District"
-                width={220}
-                height={52}
-                className="h-7 w-auto sm:h-9"
-                priority
-              />
-              <span className="ml-2 border-l border-slate-300 pl-2 text-sm font-semibold text-oxford-700 sm:ml-3 sm:pl-3 sm:text-base">
-                Go
-              </span>
-            </Link>
+            <SiteBrand />
           </div>
 
           <div className="order-3 flex w-full items-center justify-center sm:order-none sm:w-auto sm:min-w-0 sm:max-w-md sm:flex-1">

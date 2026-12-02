@@ -3,43 +3,54 @@
 import { SignIn, useAuth } from "@clerk/nextjs";
 import { useEffect, useState } from "react";
 import { AccessibleDialog } from "@/components/accessible-dialog";
-import { REMEMBER_ME_DAYS, SHARED_DEVICE_HOURS, SIGN_IN_PREFERENCE_KEY, signInDestination } from "@/lib/sign-in-session";
+import { REMEMBER_ME_DAYS, SHARED_DEVICE_HOURS, SIGN_IN_PREFERENCE_COOKIE, SIGN_IN_PREFERENCE_PATH, readSignInPreference, signInDestination } from "@/lib/sign-in-session";
+
+function readPreference() {
+  const prefix = `${SIGN_IN_PREFERENCE_COOKIE}=`;
+  return readSignInPreference(document.cookie.split(";").map(cookie => cookie.trim()).find(cookie => cookie.startsWith(prefix))?.slice(prefix.length));
+}
+
+function savePreference(remember: boolean) {
+  try {
+    const secure = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${SIGN_IN_PREFERENCE_COOKIE}=${remember ? "remember" : "shared"}; Path=${SIGN_IN_PREFERENCE_PATH}; Max-Age=3600; SameSite=Lax${secure}`;
+    return readPreference() === remember;
+  } catch {
+    return false;
+  }
+}
 
 export function ClerkSignIn({ returnTo }: { returnTo?: string }) {
   const { isLoaded, isSignedIn } = useAuth();
   const [remember, setRemember] = useState(true);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [origin, setOrigin] = useState<string>();
+  const [origin, setOrigin] = useState<string | null>(null);
   const [storageUnavailable, setStorageUnavailable] = useState(false);
 
   useEffect(() => {
+    if (!isLoaded) return;
     setOrigin(window.location.origin);
-    if (!isLoaded || isSignedIn) return;
-
+    if (isSignedIn) return;
     try {
-      const rememberOnThisTab = sessionStorage.getItem(SIGN_IN_PREFERENCE_KEY) !== "shared";
-      sessionStorage.setItem(SIGN_IN_PREFERENCE_KEY, rememberOnThisTab ? "remember" : "shared");
-      setRemember(rememberOnThisTab);
+      const preference = readPreference() ?? true;
+      setRemember(preference);
+      setStorageUnavailable(!savePreference(preference));
     } catch {
       setStorageUnavailable(true);
     }
   }, [isLoaded, isSignedIn]);
 
   function changePreference(checked: boolean) {
-    setRemember(checked);
-    try {
-      sessionStorage.setItem(SIGN_IN_PREFERENCE_KEY, checked ? "remember" : "shared");
-    } catch {
-      setStorageUnavailable(true);
-    }
+    if (savePreference(checked)) setRemember(checked);
+    else setStorageUnavailable(true);
   }
 
-  const destination = signInDestination(returnTo, origin);
-  const finish = `/sign-in/finish?returnTo=${encodeURIComponent(destination)}&remember=${remember ? "1" : "0"}`;
+  const destination = signInDestination(returnTo, origin ?? undefined);
+  const finish = `/sign-in/finish?returnTo=${encodeURIComponent(destination)}`;
 
   return (
     <>
-      <SignIn forceRedirectUrl={finish} signUpForceRedirectUrl={finish} />
+      {origin && <SignIn forceRedirectUrl={finish} signUpForceRedirectUrl={finish} />}
       {!isSignedIn && (
         <div className="mx-auto w-full max-w-[25rem] space-y-2 px-4 pb-4 pt-3 text-sm">
           <label className="flex w-fit cursor-pointer items-center gap-2 font-semibold">

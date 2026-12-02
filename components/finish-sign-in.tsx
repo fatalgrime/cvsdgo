@@ -3,50 +3,34 @@
 import { useAuth, useClerk } from "@clerk/nextjs";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { applySignInPreference } from "@/app/sign-in/finish/actions";
-import { SIGN_IN_PREFERENCE_KEY } from "@/lib/sign-in-session";
+import { applySignInPreference, clearSignInPreference } from "@/app/sign-in/finish/actions";
 
-function clearPreference() {
-  try { sessionStorage.removeItem(SIGN_IN_PREFERENCE_KEY); } catch { /* Storage is optional. */ }
-}
-
-export function FinishSignIn({ remember, destination }: { remember: boolean; destination: string }) {
+export function FinishSignIn({ destination }: { destination: string }) {
   const { isLoaded, sessionId } = useAuth();
   const { signOut } = useClerk();
-  const attempt = useRef<{ sessionId: string; retry: number; result: Promise<boolean> } | null>(null);
+  const attempt = useRef<{ sessionId: string; retry: number; result: ReturnType<typeof applySignInPreference> } | null>(null);
   const [retry, setRetry] = useState(0);
-  const [failure, setFailure] = useState<"remember" | "shared" | null>(null);
+  const [failure, setFailure] = useState<"remember-failed" | "shared-failed" | "missing" | "unknown" | null>(null);
   const [signOutFailed, setSignOutFailed] = useState(false);
   const signInUrl = `/sign-in?redirect_url=${encodeURIComponent(destination)}`;
   const buttonStyle = "rounded-lg border border-slate-300 px-4 py-2 font-semibold dark:border-slate-700";
 
   useEffect(() => {
     if (!sessionId) return;
-    let preference: string | null = null;
-    try {
-      preference = sessionStorage.getItem(SIGN_IN_PREFERENCE_KEY);
-    } catch { /* A completion URL alone cannot change the active session. */ }
-    if (preference !== "shared" && preference !== "remember") {
-      setFailure(remember ? "remember" : "shared");
-      return;
-    }
-    const useRemember = preference === "remember";
-
     if (attempt.current?.sessionId !== sessionId || attempt.current.retry !== retry) {
-      attempt.current = { sessionId, retry, result: applySignInPreference(useRemember).catch(() => false) };
+      attempt.current = { sessionId, retry, result: applySignInPreference() };
     }
     let active = true;
-    void attempt.current.result.then(applied => {
+    void attempt.current.result.then(result => {
       if (!active) return;
-      if (applied) {
-        clearPreference();
+      if (result === "applied") {
         window.location.replace(destination);
       } else {
-        setFailure(useRemember ? "remember" : "shared");
+        setFailure(result);
       }
-    });
+    }).catch(() => { if (active) setFailure("unknown"); });
     return () => { active = false; };
-  }, [destination, remember, retry, sessionId]);
+  }, [destination, retry, sessionId]);
 
   async function leaveSharedDevice() {
     if (!sessionId) return;
@@ -66,18 +50,24 @@ export function FinishSignIn({ remember, destination }: { remember: boolean; des
       ) : failure ? (
         <>
           <p role="alert">
-            {failure === "shared"
-              ? "We couldn’t shorten this session for a shared device. Try again or sign out before leaving."
-              : "We couldn’t extend this sign-in. You can try again or continue with your usual session length."}
+            {failure === "remember-failed"
+              ? "We couldn’t extend this sign-in. You can try again or continue with your usual session length."
+              : "We couldn’t confirm your session length. Try again or sign out before leaving a shared device."}
           </p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={buttonStyle} onClick={() => { setFailure(null); setRetry(value => value + 1); }}>
-              Try again
-            </button>
-            {failure === "shared" ? (
+            {failure !== "missing" && (
+              <button type="button" className={buttonStyle} onClick={() => { setFailure(null); setRetry(value => value + 1); }}>
+                Try again
+              </button>
+            )}
+            {failure !== "remember-failed" && (
               <button type="button" className={buttonStyle} onClick={() => void leaveSharedDevice()}>Sign out</button>
-            ) : (
-              <button type="button" className={buttonStyle} onClick={() => { clearPreference(); window.location.replace(destination); }}>
+            )}
+            {(failure === "remember-failed" || failure === "missing") && (
+              <button type="button" className={buttonStyle} onClick={async () => {
+                await clearSignInPreference().catch(() => undefined);
+                window.location.replace(destination);
+              }}>
                 Continue
               </button>
             )}

@@ -31,15 +31,28 @@ test('Clerk sign-in only returns to a local destination outside the sign-in flow
   }
 });
 
-test('remember me applies a bounded expiry only for the verified new Clerk session', async () => {
+test('remember me reads the first-party cookie and applies a bounded expiry only for the verified new Clerk session', async () => {
   const now = Date.now();
   const sessionId = 'sess_verified';
   const userId = 'user_verified';
   let identity = { userId, sessionId };
   let session = { userId, status: 'active', createdAt: now - 1_000, expireAt: now + 7 * 24 * 3_600_000 };
+  let preference;
+  let clerkAcceptsUpdate = true;
   const calls = [];
+  const cleared = [];
   const { applySignInPreference } = load('app/sign-in/finish/actions.ts', {
     '@/lib/sign-in-session': signInSession,
+    'next/headers': { cookies: async () => ({
+      get: name => {
+        assert.equal(name, signInSession.SIGN_IN_PREFERENCE_COOKIE);
+        return { value: preference };
+      },
+      set: (name, value, options) => {
+        cleared.push([name, value, options.path, options.maxAge]);
+        preference = undefined;
+      },
+    }) },
     '@clerk/nextjs/server': {
       auth: async () => identity,
       clerkClient: async () => ({ sessions: { getSession: async id => {
@@ -53,19 +66,31 @@ test('remember me applies a bounded expiry only for the verified new Clerk sessi
       assert.equal(url, 'https://api.clerk.com/v1/sessions/' + sessionId);
       assert.equal(options.method, 'PATCH');
       calls.push(Date.parse(JSON.parse(options.body).expire_at));
-      return { ok: true };
+      return clerkAcceptsUpdate ? { ok: true } : {
+        ok: false, status: 403, json: async () => ({ errors: [{ code: 'feature_not_enabled' }] }),
+      };
     },
+    console: { error() {} },
   });
-  assert.equal(await applySignInPreference(true), true);
-  assert.equal(await applySignInPreference(false), true);
+  assert.equal(await applySignInPreference(), 'missing');
+  preference = 'remember';
+  assert.equal(await applySignInPreference(), 'applied');
+  preference = 'shared';
+  assert.equal(await applySignInPreference(), 'applied');
   assert.deepEqual(calls, [session.createdAt + 30 * 24 * 3_600_000, session.createdAt + 3_600_000]);
+  assert.deepEqual(cleared[0], [signInSession.SIGN_IN_PREFERENCE_COOKIE, '', '/sign-in', 0]);
+  preference = 'shared';
+  clerkAcceptsUpdate = false;
+  assert.equal(await applySignInPreference(), 'shared-failed');
+  assert.equal(preference, 'shared');
   session = { ...session, expireAt: now + 300_000 };
-  assert.equal(await applySignInPreference(false), true);
+  assert.equal(await applySignInPreference(), 'applied');
+  preference = 'remember';
   session = { ...session, createdAt: now - 24 * 3_600_000 };
-  assert.equal(await applySignInPreference(true), false);
+  assert.equal(await applySignInPreference(), 'remember-failed');
   identity = {};
-  assert.equal(await applySignInPreference(true), false);
-  assert.equal(calls.length, 2);
+  assert.equal(await applySignInPreference(), 'remember-failed');
+  assert.equal(calls.length, 3);
 });
 
 test('directory and help routes provide loading and empty-state guidance', () => {
