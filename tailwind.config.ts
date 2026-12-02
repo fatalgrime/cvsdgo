@@ -43,7 +43,7 @@ const config: Config = {
           900: "#0F172A"
         },
         surface: {
-          50: "#F8FAFC",
+          50: "#F6F7F4",
           100: "#F1F5F9"
         }
       },

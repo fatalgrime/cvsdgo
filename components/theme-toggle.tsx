@@ -36,7 +36,7 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={handleToggle}
-      className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 sm:px-4 text-sm font-semibold text-oxford-700 shadow-sm transition hover:border-oxford-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-oxford-300"
+      className="inline-flex h-11 w-11 items-center justify-center rounded-md transition-colors hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-oxford-500 dark:hover:bg-slate-800"
       aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
     >
       <span className="inline-flex h-5 w-5 items-center justify-center">
@@ -51,7 +51,6 @@ export function ThemeToggle() {
           </svg>
         )}
       </span>
-      <span className="hidden sm:inline">{theme === "dark" ? "Light mode" : "Dark mode"}</span>
     </button>
   );
 }

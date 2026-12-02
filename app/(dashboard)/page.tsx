@@ -15,16 +15,15 @@ async function DirectoryLinks() {
 
 export default function HomePage() {
   return (
-    <section className="space-y-5">
-      <div className="panel-strong overflow-hidden p-5 md:p-6">
-        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-deepforest-700 dark:text-slate-200">Cedar Valley School District</p>
-        <h1 className="mt-2 max-w-4xl font-serif text-3xl leading-tight text-oxford-700 dark:text-slate-100 md:text-4xl">
+    <section className="space-y-8 sm:space-y-10">
+      <header className="border-b border-slate-200 pb-6 pt-1 dark:border-slate-800 sm:pb-8">
+        <h1 className="font-serif text-[2rem] font-semibold leading-tight tracking-tight sm:text-[2.75rem]">
           Official Link Directory
         </h1>
-        <p className="mt-2 max-w-3xl text-base text-slate-600 dark:text-slate-300">
-          Find verified district resources, open their destinations, or copy a short link to share.
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-300 sm:text-base">
+          Find and share official Cedar Valley School District links.
         </p>
-      </div>
+      </header>
 
       <Suspense fallback={<p className="panel p-5 text-sm" role="status">Loading district links…</p>}>
         <DirectoryLinks />

@@ -39,7 +39,7 @@ export default async function HelpPage() {
           <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-900/60">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-deepforest-700 dark:text-deepforest-400">Open a destination</p>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-              Select <strong>Open</strong> on a card to follow its official short link. A lock badge means the destination requires a password.
+              Select a resource name to follow its official short link. A lock label means the destination requires a password.
             </p>
           </div>
           <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 dark:border-slate-800 dark:bg-slate-900/60">

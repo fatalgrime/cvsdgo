@@ -23,22 +23,22 @@ export function MobileNav({ items }: { items: SidebarItem[] }) {
 
   return <>
     <ContextMenu />
-    <div className="border-b border-slate-200/80 bg-white/90 px-4 py-2 dark:border-slate-800 dark:bg-slate-950 lg:hidden">
-      <button type="button" onClick={() => setIsOpen(true)} aria-haspopup="dialog" aria-expanded={isOpen}
-        className="inline-flex min-h-11 w-full items-center gap-3 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold uppercase tracking-[0.14em] text-oxford-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-oxford-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+    <div className="lg:hidden">
+      <button type="button" onClick={() => setIsOpen(true)} aria-label="Open navigation menu" aria-haspopup="dialog" aria-expanded={isOpen}
+        className="inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md px-2 text-sm font-medium transition-colors hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-oxford-500 dark:hover:bg-slate-800">
         <svg aria-hidden="true" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2"><path strokeLinecap="round" d="M4 6h16M4 12h16M4 18h16" /></svg>
-        Navigation Menu
+        <span className="hidden sm:inline">Menu</span>
       </button>
     </div>
     <AccessibleDialog open={isOpen} onClose={() => setIsOpen(false)} ariaLabel="Navigation menu"
       panelClassName="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-slate-950">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-[0.18em] text-oxford-700 dark:text-slate-100">Navigation</h2>
+        <h2 className="text-lg font-semibold">Navigation</h2>
         <button type="button" onClick={() => setIsOpen(false)} aria-label="Close navigation menu" className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-oxford-500 dark:border-slate-700">
           <svg aria-hidden="true" className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 6 12 12M6 18 18 6" /></svg>
         </button>
       </div>
-      <nav aria-label="Main navigation"><SidebarNav items={items} onNavigate={() => setIsOpen(false)} /></nav>
+      <nav aria-label="Main navigation" className="mt-4"><SidebarNav items={items} onNavigate={() => setIsOpen(false)} /></nav>
       <SidebarAuth />
     </AccessibleDialog>
   </>;

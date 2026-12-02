@@ -27,8 +27,9 @@ export function CommandPaletteTrigger({ onOpen }: CommandPaletteTriggerProps) {
     <button
       type="button"
       onClick={handleOpen}
-      className="group relative flex h-11 w-full max-w-md items-center justify-between rounded-xl border border-slate-200/90 bg-slate-50/80 px-3.5 text-sm text-slate-500 shadow-inner transition hover:border-oxford-300 hover:bg-white hover:text-oxford-700 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-400 dark:hover:border-oxford-400 dark:hover:bg-slate-900 dark:hover:text-slate-200"
-      aria-label="Open search command palette"
+      className="group flex h-11 w-full items-center justify-between rounded-md border border-slate-300 bg-slate-50 px-3 text-sm text-slate-600 transition-colors hover:border-deepforest-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-oxford-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-deepforest-300"
+      aria-label="Search links and pages"
+      aria-haspopup="dialog"
     >
       <div className="flex items-center gap-2.5 overflow-hidden">
         <svg
@@ -44,9 +45,9 @@ export function CommandPaletteTrigger({ onOpen }: CommandPaletteTriggerProps) {
           <circle cx="11" cy="11" r="8" />
           <path d="m21 21-4.35-4.35" />
         </svg>
-        <span className="truncate text-xs font-medium sm:text-sm">Search links, pages, or tools...</span>
+        <span className="truncate font-medium">Search links and pages</span>
       </div>
-      <kbd className="ml-2 inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-600 shadow-sm dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+      <kbd aria-hidden="true" className="ml-2 hidden shrink-0 rounded border border-slate-300 px-1.5 py-0.5 text-xs text-slate-600 sm:inline dark:border-slate-700 dark:text-slate-300">
         {shortcutKey}
       </kbd>
     </button>

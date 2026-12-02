@@ -36,54 +36,52 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <AccessProvider profile={{ authenticated: Boolean(userId), ...access }}>
-    <main className="min-h-screen">
+    <div className="min-h-screen">
       <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[300] focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-oxford-900">Skip to content</a>
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/80 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/80">
-        <div className="mx-auto flex min-h-20 flex-wrap w-full max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+      <header className="sticky top-0 z-40 border-b border-t-[3px] border-slate-200 border-t-deepforest-700 bg-white dark:border-slate-800 dark:border-t-deepforest-400">
+        <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6 sm:py-3 lg:px-8">
           <div className="flex shrink-0 items-center">
-            <Link href="/" className="logo-shell inline-flex items-center rounded-xl border border-slate-300 bg-white px-3 py-1.5 sm:px-4 sm:py-2 shadow-sm">
+            <Link href="/" className="logo-shell inline-flex items-center rounded-md bg-white px-2 py-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-oxford-500">
               <Image
                 src="/cvsd-logo.png"
                 alt="Cedar Valley School District"
                 width={220}
                 height={52}
-                className="h-8 sm:h-11 w-auto"
+                className="h-7 w-auto sm:h-9"
                 priority
               />
-              <span className="ml-2 sm:ml-4 border-l border-slate-300 pl-2 sm:pl-4 text-xs sm:text-base font-semibold uppercase tracking-[0.16em] text-oxford-700">
+              <span className="ml-2 border-l border-slate-300 pl-2 text-sm font-semibold text-oxford-700 sm:ml-3 sm:pl-3 sm:text-base">
                 Go
               </span>
             </Link>
           </div>
 
-          <div className="order-3 flex w-full items-center justify-center sm:order-none sm:mx-4 sm:w-auto sm:min-w-0 sm:max-w-md sm:flex-1">
+          <div className="order-3 flex w-full items-center justify-center sm:order-none sm:w-auto sm:min-w-0 sm:max-w-md sm:flex-1">
             <CommandPaletteShell />
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <ThemeToggle />
+            <MobileNav items={sidebarItems} />
           </div>
         </div>
       </header>
 
-      {/* Mobile Header Nav Drawer Bar */}
-      <MobileNav items={sidebarItems} />
       <Suspense fallback={null}>
         <DashboardAnnouncements userId={userId} includeStaff={access.admin || access.reportStaff} />
       </Suspense>
 
-      <div className="mx-auto grid w-full max-w-7xl grid-cols-1 gap-4 px-4 py-4 sm:px-6 lg:grid-cols-[250px_1fr] lg:px-8">
-        <aside className="hidden panel border-slate-200 bg-white/90 dark:border-slate-800 dark:bg-slate-950/80 lg:block lg:sticky lg:top-24 lg:h-[calc(100vh-7.5rem)] lg:overflow-auto">
-          <div className="flex h-full flex-col px-4 py-5 sm:px-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-600 dark:text-slate-400">Navigation</p>
+      <div className="mx-auto grid w-full max-w-7xl grid-cols-1 px-4 py-6 sm:px-6 sm:py-8 lg:grid-cols-[208px_minmax(0,1fr)] lg:gap-10 lg:px-8">
+        <aside className="hidden border-r border-slate-200 pr-6 dark:border-slate-800 lg:sticky lg:top-24 lg:block lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-auto">
+          <div className="py-1">
             <nav aria-label="Main navigation"><SidebarNav items={sidebarItems} /></nav>
             <SidebarAuth />
           </div>
         </aside>
 
-        <section id="main-content" tabIndex={-1} aria-label="Page content" className="pb-10 min-w-0">{children}</section>
+        <main id="main-content" tabIndex={-1} className="min-w-0 scroll-mt-32 pb-10">{children}</main>
       </div>
-    </main>
+    </div>
     </AccessProvider>
   );
 }

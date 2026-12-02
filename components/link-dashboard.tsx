@@ -65,8 +65,8 @@ export function LinkDashboard({ links }: LinkDashboardProps) {
       return text.includes("policy") || text.includes("policies");
     };
 
-    return Array.from(groups.values())
-      .map((group) => {
+    return Array.from(groups.entries())
+      .map(([key, group]) => {
         const sorted = [...group.links].sort((a, b) => a.slug.localeCompare(b.slug));
         if (group.title.toLowerCase() === "general") {
           sorted.sort((a, b) => {
@@ -76,7 +76,7 @@ export function LinkDashboard({ links }: LinkDashboardProps) {
             return a.slug.localeCompare(b.slug);
           });
         }
-        return { ...group, links: sorted };
+        return { key, ...group, links: sorted };
       })
       .sort((a, b) => {
         const aSort = a.folderSortOrder ?? -1;
@@ -93,35 +93,31 @@ export function LinkDashboard({ links }: LinkDashboardProps) {
       <CopyLinkFeedback {...copy} />
       <div className="space-y-10">
         {groupedLinks.map((group) => (
-          <section key={group.title} className="space-y-4">
-            <div className="flex items-center gap-3 border-b border-slate-200/80 pb-2.5 dark:border-slate-800/80">
-              <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-deepforest-700 dark:text-deepforest-400">
+          <section key={group.key} className="space-y-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="text-lg font-semibold leading-snug tracking-tight sm:text-xl">
                 {group.title}
               </h2>
-              <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[10px] font-bold text-slate-600 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-300">
-                {group.links.length}
+              <span className="shrink-0 text-xs tabular-nums text-slate-600 dark:text-slate-300">
+                {group.links.length} {group.links.length === 1 ? "link" : "links"}
               </span>
             </div>
 
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800">
               {group.links.map((link) => (
-                <DirectoryLinkCard key={link.id} link={link} copied={copy.copiedSlug === link.slug} onCopy={copy.copyLink} />
+                <li key={link.id}>
+                  <DirectoryLinkCard link={link} copied={copy.copiedSlug === link.slug} onCopy={copy.copyLink} />
+                </li>
               ))}
-            </div>
+            </ul>
           </section>
         ))}
       </div>
 
       {links.length === 0 && (
-        <div className="panel mt-8 p-8 text-center" role="status">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300" aria-hidden="true">
-            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.15 1.15" />
-              <path d="M14 11a5 5 0 0 0-7.07 0l-2 2A5 5 0 0 0 12 20.07l1.15-1.15" />
-            </svg>
-          </div>
-          <p className="mt-4 text-lg font-semibold text-oxford-700 dark:text-slate-100">No public links to show</p>
-          <p className="mx-auto mt-2 max-w-lg text-sm text-slate-600 dark:text-slate-400">
+        <div className="panel p-5 sm:p-6" role="status">
+          <p className="text-lg font-semibold">No public links to show</p>
+          <p className="mt-2 max-w-lg text-sm leading-6 text-slate-600 dark:text-slate-400">
             The directory may be temporarily empty, or its links may not be published to a public folder. Please check back later or contact district support if you need help finding a resource.
           </p>
         </div>

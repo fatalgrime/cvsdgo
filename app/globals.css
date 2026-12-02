@@ -4,9 +4,9 @@
 
 :root {
   color-scheme: light;
-  --hero-a: #f8fafc;
-  --hero-b: #f8fafc;
-  --hero-c: #f8fafc;
+  --hero-a: #f6f7f4;
+  --hero-b: #f6f7f4;
+  --hero-c: #f6f7f4;
   --ring-soft: rgba(27, 38, 59, 0.12);
 }
 
@@ -42,11 +42,16 @@ select:not([multiple]):disabled {
 }
 
 .panel {
-  @apply rounded-2xl border border-slate-200/80 bg-white/85 shadow-sm backdrop-blur;
+  @apply rounded-lg border border-slate-200 bg-white;
 }
 
 .panel-strong {
-  @apply rounded-2xl border border-slate-200 bg-white shadow-md;
+  @apply rounded-lg border border-slate-200 bg-white;
+}
+
+.directory-action {
+  @apply inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-300 px-3 text-xs font-semibold text-slate-700 transition-colors;
+  @apply hover:border-deepforest-500 hover:text-deepforest-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-oxford-500 focus-visible:outline-offset-2;
 }
 
 .modal-backdrop {
@@ -121,11 +126,15 @@ select:not([multiple]):disabled {
 }
 
 .dark .panel {
-  @apply border-slate-800/80 bg-[#13233f]/90 shadow-black/30;
+  @apply border-slate-800 bg-[#172131];
 }
 
 .dark .panel-strong {
-  @apply border-slate-800 bg-[#10203a] shadow-black/30;
+  @apply border-slate-800 bg-[#172131];
+}
+
+.dark .directory-action {
+  @apply border-slate-600 text-slate-200 hover:border-deepforest-300 hover:text-deepforest-100 focus-visible:outline-deepforest-300;
 }
 
 .dark .bg-surface-50 {
@@ -133,7 +142,7 @@ select:not([multiple]):disabled {
 }
 
 .dark .bg-white {
-  background-color: #13233f;
+  background-color: #172131;
 }
 
 .dark .logo-shell {
